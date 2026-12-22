@@ -1222,10 +1222,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // attribution. Read the watermark ONCE — the gate and the log line must agree, and a second
                 // read could straddle a concurrent write from a completing pass.
                 val analyzeHasNewData = analyzeFp != NoopPrefs.analyzeWatermark(appContext)
-                // Battery: with a strap streaming, the HR fingerprint moves every second, so this backstop ran a
-                // full 21-day rescore every 30 min all night on battery (measured 382 mAh of 408 in a 7 h window,
-                // IT item 112). Nobody reads the result with the screen off, and the screen-on / app-resume kick
-                // runs it the moment someone looks. Plugged in, it still runs (the history repair's onDone kick).
+                // Battery: with a strap streaming, the HR fingerprint moves every second, so this backstop re-ran the
+                // 21-day rescore every 30 min all night on battery. With the screen off and no power it waits:
+                // opening the app (analyzeKick) or the next tick with the screen on or on power picks it up.
                 val idleRescoreAllowed = PhonePower.allowsIdleRescore(appContext)
                 if (analyzeHasNewData && !idleRescoreAllowed) {
                     ble.externalLog("re-score: idle pass deferred (screen off, on battery)")
