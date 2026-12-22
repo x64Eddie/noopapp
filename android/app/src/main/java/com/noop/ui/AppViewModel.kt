@@ -1222,8 +1222,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // attribution. Read the watermark ONCE — the gate and the log line must agree, and a second
                 // read could straddle a concurrent write from a completing pass.
                 val analyzeHasNewData = analyzeFp != NoopPrefs.analyzeWatermark(appContext)
-                if (analyzeHasNewData) ble.externalLog("re-score: trigger=idle newData=yes")
-                if (analyzeHasNewData) runCatching {
+                // Battery: with a strap streaming, the HR fingerprint moves every second, so this backstop re-ran the
+                // 21-day rescore every 30 min all night on battery. With the screen off and no power it waits:
+                // opening the app (analyzeKick) or the next tick with the screen on or on power picks it up.
+                val idleRescoreAllowed = PhonePower.allowsIdleRescore(appContext)
+                if (analyzeHasNewData && !idleRescoreAllowed) {
+                    ble.externalLog("re-score: idle pass deferred (screen off, on battery)")
+                }
+                if (analyzeHasNewData && idleRescoreAllowed) ble.externalLog("re-score: trigger=idle newData=yes")
+                if (analyzeHasNewData && idleRescoreAllowed) runCatching {
                     // #1816: set the motion sink before the pass so the Today tile can name the right
                     // missing half (motion, not phone steps) when none has arrived yet. Cleared after.
                     IntelligenceEngine.stepsHasMotionSink = { hasMotion ->
