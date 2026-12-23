@@ -37,7 +37,7 @@ android {
         applicationId = "com.noop.whoop"
         minSdk = 26
         targetSdk = 34
-        versionCode = personalBuild?.let { 600_000 + it } ?: 557
+        versionCode = personalBuild?.let { 600_000 + it } ?: 558
         versionName = "12.1.0" + (personalBuild?.let { ".$it" } ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
