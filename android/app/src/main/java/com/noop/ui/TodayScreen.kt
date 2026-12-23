@@ -1192,7 +1192,8 @@ fun TodayScreen(
                 ts?.let { LocalDate.ofInstant(Instant.ofEpochSecond(it), ZoneId.systemDefault()).toString() }
             whoop5StrictRr = viewModel.repo.isWhoop5RrSource(owner)
             firstRecordedRrDay = dayKey(viewModel.repo.firstRecordedRrTs(owner))
-            firstScorableRrDay = dayKey(viewModel.repo.firstScorableWhoop5RrTs(owner))
+            // Only read under the strict policy: with no labelled beat to find, this MIN walks every one.
+            firstScorableRrDay = if (whoop5StrictRr) dayKey(viewModel.repo.firstScorableWhoop5RrTs(owner)) else null
         }.onFailure {
             whoop5StrictRr = false
             firstRecordedRrDay = null
