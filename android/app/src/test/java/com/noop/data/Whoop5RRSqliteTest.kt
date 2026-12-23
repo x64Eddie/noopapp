@@ -403,6 +403,18 @@ class Whoop5RRSqliteTest {
         assertFalse(plan.any { it.contains("SCAN rrInterval") })
     }
 
+    /** The ownership probe has no time bound. Left to itself SQLite answers it from the primary key, reading
+     *  every beat the device ever banked (2.3 s warm, 39 s cold on a 2.7 GB phone store), and scoring runs it
+     *  twice for every day. */
+    @Test fun ownershipProbeNeverWalksEveryBeatOfADevice() {
+        val binds = mapOf("deviceId" to id, "from" to 0L, "to" to 1L)
+        for (sql in listOf(HAS_WHOOP5_RR_SOURCE_SQL, DAY_STREAM_FINGERPRINT_SQL)) {
+            val plan = query("EXPLAIN QUERY PLAN $sql", binds) { it.getString("detail") }
+            assertFalse(plan.toString(), plan.any { "rrInterval" in it && it.endsWith("(deviceId=?)") })
+            assertTrue(plan.toString(), plan.any { "rrInterval_source_suspect (srcChannel=?)" in it })
+        }
+    }
+
     @Test fun legacyWithheldStatusUsesExactScoringWindowAndSourcePolicy() = runBlocking {
         repo.insert(StreamBatch(rr = listOf(RrRow(100, 1000))), id)
         assertTrue(repo.legacyWhoop5RrWithheld(id, 100, 200))
