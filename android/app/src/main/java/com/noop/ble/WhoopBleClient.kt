@@ -4073,9 +4073,11 @@ class WhoopBleClient(
      * with the app backgrounded, which is exactly where [salvageProbeIfBondLoopPaused] cannot reach
      * (onActivityResumed never fires for a phone in a pocket).
      *
-     * PASSIVE ONLY. Unlike the foreground probe this never falls back to [connect]'s scan: a scan is active
+     * NEVER SCANS. Unlike the foreground probe this never falls back to [connect]'s scan: a scan is active
      * radio work and the pause exists to stop exactly that. If there is no preferred last device to park a
-     * connect against, this does nothing and the foreground probe remains the escape. Re-stamps
+     * connect against, this does nothing and the foreground probe remains the escape. A call the floor
+     * refuses books one retry for when the floor ends: the parked connect's own drop lands inside it, and
+     * nothing else would ever call again while backgrounded. Re-stamps
      * [bondLoopPausedAtMs] so a reachable strap that keeps refusing gets one attempt per window rather than
      * a connect/refuse spin. Twin of Swift `BLEManager.standingConnectWhilePausedIfDue`.
      */
@@ -4084,16 +4086,30 @@ class WhoopBleClient(
             val since =
                 if (justTripped) null else bondLoopPausedAtMs?.let { System.currentTimeMillis() - it }
             if (!shouldStandingConnectWhilePaused(autoReconnectPausedForBondLoop, _state.value.connected,
-                                                  intentionalDisconnect, since)) return@post
+                                                  intentionalDisconnect, since)) {
+                // Refused by the floor alone (every other gate passes with no elapsed time): book the retry.
+                if (since != null && shouldStandingConnectWhilePaused(autoReconnectPausedForBondLoop,
+                        _state.value.connected, intentionalDisconnect, null)) {
+                    handler.removeCallbacks(standingConnectRetryRunnable)
+                    // shortcut: a Handler delay counts awake time only, so deep sleep stretches it; move to
+                    // AlarmManager if a field log shows this retry arriving late.
+                    handler.postDelayed(standingConnectRetryRunnable,
+                        (BOND_LOOP_SALVAGE_FLOOR_MS - since).coerceIn(0L, BOND_LOOP_SALVAGE_FLOOR_MS))
+                }
+                return@post
+            }
             if (gatt != null || scanning) return@post   // an attempt is already in flight - never stack one
             val dev = lastDevice ?: return@post
             if (!isPreferred(dev)) return@post
             bondLoopPausedAtMs = System.currentTimeMillis()
             log("Bond-loop pause: parking a standing connect so the strap is claimed the moment it is reachable (#1539) - the give-up stays latched")
             intentionalDisconnect = false
-            connectToDevice(dev, autoConnect = true)
+            // #313: autoConnect stalls on a strap another app already holds connected, so attach directly then.
+            connectToDevice(dev, autoConnect = !isStrapAclHeld(dev.address))
         }
     }
+
+    private val standingConnectRetryRunnable = Runnable { standingConnectWhilePausedIfDue() }
 
     /**
      * Switch which strap we'll connect to next: drop the current strap and clear the **sticky** bond
