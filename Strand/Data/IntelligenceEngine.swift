@@ -1021,6 +1021,12 @@ final class IntelligenceEngine: ObservableObject {
         // runs its byte-identical default path. When true, each day collects its gate-trace + Rest line,
         // replayed below through `diagnosticSink` tagged `.sleep` in per-day order.
         let sleepTraceActive = TestCentre.active(.sleep)
+        if sleepTraceActive {
+            let line = await Self.traceSleepRegularity(store: store, importedId: deviceId, computedId: computedId,
+                                                       now: now, offsetSec: tzOffset,
+                                                       consistency: sleepConsistency)
+            diagnosticSink?(line, .sleep)
+        }
         // HRV & Autonomic test mode (#141): read the zero-cost gate ONCE. When true, each day collects the
         // nightly per-window RMSSD (by stage) + the whole-night/deep-only/last-SWS summary, replayed below
         // tagged `.hrv`. When false (the default), no HRV trace is built and analyzeDay's path is unchanged.
@@ -3526,6 +3532,26 @@ final class IntelligenceEngine: ObservableObject {
         // Chronological (day-key string sort == date order) so a recent-window suffix is well-defined.
         let nightlyHours = longestByDay.keys.sorted().compactMap { longestByDay[$0]?.tstHours }
         return (midsleep, nightlyHours)
+    }
+
+    /// Sleep & Rest test mode: the `SleepRegularity` index beside the duration-CV consistency the pass is
+    /// about to use. Reads only; the value feeds nothing. Mirrors Android `traceSleepRegularity`.
+    static func traceSleepRegularity(
+        store: WhoopStore, importedId: String, computedId: String,
+        now: Int, offsetSec: Int, consistency: Double?
+    ) async -> String {
+        let end = SleepRegularity.windowEnd(now: now, offsetSec: offsetSec)
+        // Two days of slack so a session that started before the window but ends inside it is read.
+        let from = end - (SleepRegularity.windowDays + 2) * 86_400
+        let imported = (try? await store.sleepSessions(deviceId: importedId, from: from, to: end,
+                                                       limit: 4000)) ?? []
+        let computed = (try? await store.sleepSessions(deviceId: computedId, from: from, to: end,
+                                                       limit: 4000)) ?? []
+        let sessions = SleepSessionDedup.dedupe(imported + computed).kept
+        let result = SleepRegularity.compute(
+            intervals: sessions.map { (start: $0.effectiveStartTs, end: $0.endTs) }, windowEnd: end)
+        return SleepRegularity.traceLine(day: AnalyticsEngine.dayString(end, offsetSec: offsetSec),
+                                         result: result, consistency: consistency)
     }
 
     /// Floor a unix-seconds timestamp to 00:00:00 of its UTC calendar day. Mirrors the Android

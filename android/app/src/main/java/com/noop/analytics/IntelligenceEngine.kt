@@ -531,6 +531,33 @@ object IntelligenceEngine {
                     stepsMotionCachePersisted = raw
                 }
             }
+            // Sleep & Rest test mode: log the [SleepRegularity] index beside the duration-CV consistency the
+            // pass is about to use. Reads only; the value feeds nothing. Out here so `analyzeRecentOnCpu`
+            // and its bytecode budget stay untouched. Mirrors Swift `traceSleepRegularity`.
+            if (sleepTraceSink != null) {
+                val computedId = "$importedDeviceId-noop"
+                val offsetSec = java.util.TimeZone.getDefault().getOffset(nowSeconds * 1_000L) / 1_000L
+                val midnight = midnightLocal(nowSeconds, offsetSec)
+                val (_, nightlyHours) = computeHabitualSleep(
+                    repo, importedDeviceId, computedId,
+                    midnight - maxDays * SECONDS_PER_DAY - StreamReadCap.LOOKBACK_SECONDS, nowSeconds,
+                    finishedBefore = midnight, offsetSec = offsetSec,
+                )
+                val end = SleepRegularity.windowEnd(nowSeconds, offsetSec)
+                // Two days of slack so a session that started before the window but ends inside it is read.
+                val from = end - (SleepRegularity.WINDOW_DAYS + 2) * SECONDS_PER_DAY
+                val sessions = SleepSessionDedup.dedupe(
+                    repo.sleepSessionsForDevice(importedDeviceId, from, end, 4000) +
+                        repo.sleepSessionsForDevice(computedId, from, end, 4000),
+                ).kept
+                val result = SleepRegularity.compute(sessions.map { it.effectiveStartTs to it.endTs }, end)
+                sleepTraceSink(
+                    SleepRegularity.traceLine(
+                        AnalyticsEngine.dayString(end, offsetSec), result,
+                        VitalityEngine.sleepConsistency(nightlyHours.takeLast(28)),
+                    ),
+                )
+            }
             val (out, healed) = analyzeRecentOnCpu(repo, profile, maxDays, importedDeviceId, maxHROverride,
                 nowSeconds, ownerSource, manualStepCoefficient, persistStepsCalibration, baselineEpoch,
                 recoveryEpoch, diag, useExperimentalSleepV2, useMotionAwareWake, sleepTraceSink, recoveryTraceSink,
