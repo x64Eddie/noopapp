@@ -2,13 +2,17 @@ package com.noop.screen
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.ContextCompat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /**
  * The screen-state log records only a timestamp and an event type. These tests pin the mapping from the
@@ -90,5 +94,18 @@ class ScreenStateLogTest {
         s.insert(ScreenEvent(60, ScreenEventKind.UNLOCK))
         assertEquals(listOf(ScreenEvent(60, ScreenEventKind.UNLOCK)), s.between(0, 100))
         s.close()
+    }
+
+    // SDK 33+ is where the platform itself takes the exported flag, so it can be read back.
+    @Config(sdk = [34])
+    @Test
+    fun `the receiver is exported, so the unlock sent by System UI reaches it`() {
+        // NoopApplication may already have started the singleton; clear it so this registers afresh.
+        ScreenStateLog::class.java.getDeclaredField("receiver").apply { isAccessible = true }.set(ScreenStateLog, null)
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).clearRegisteredReceivers()
+        ScreenStateLog.start(app)
+        val registered = shadowOf(app).registeredReceivers.single { it.intentFilter.hasAction(Intent.ACTION_USER_PRESENT) }
+        assertNotEquals(0, registered.flags and ContextCompat.RECEIVER_EXPORTED)
     }
 }
