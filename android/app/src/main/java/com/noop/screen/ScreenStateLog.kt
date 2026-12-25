@@ -140,7 +140,8 @@ object ScreenStateLog {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
-            ContextCompat.registerReceiver(app, r, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            // Exported: System UI sends USER_PRESENT under its own uid. All three are protected broadcasts (AOSP manifest), so apps cannot send them.
+            ContextCompat.registerReceiver(app, r, filter, ContextCompat.RECEIVER_EXPORTED)
             receiver = r
         }
     }
